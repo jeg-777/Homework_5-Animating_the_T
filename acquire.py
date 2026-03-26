@@ -73,7 +73,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     # Deduplicate — keep earliest stop_timestamp per trip-stop pair
     df["stop_timestamp"] = pd.to_numeric(df["stop_timestamp"], errors="coerce")
     df = df.sort_values("stop_timestamp", ascending=True)
-    df = df.drop_duplicates(subset=["trip_id", "stop_id"], keep="first")
+    df = df.drop_duplicates(subset=["trip_id", "stop_id", "service_date"], keep="first")
 
     # Drop rows missing vals needed for aggregation
     required_cols = ["travel_time_seconds", "stop_sequence", "parent_station"]
@@ -84,11 +84,23 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df["stop_order"] = df["parent_station"].map(stop_order_map)
     df = df.dropna(subset=["stop_order"])
     df["stop_order"] = df["stop_order"].astype(int)
+    df["parent_station_name"] = df["parent_station"].map(ORANGE_LINE_STOPS)
+    trip_span = (
+        df.groupby(["trip_id", "service_date"])["stop_order"]
+        .agg(["min", "max", "nunique"])
+        .reset_index()
+    )
+    trip_span["expected_n_stops"] = trip_span["max"] - trip_span["min"] + 1
+    complete_trips = trip_span[
+        trip_span["nunique"] == trip_span["expected_n_stops"]
+        ][["trip_id", "service_date"]]
+
+    df = df.merge(complete_trips, on=["trip_id", "service_date"], how="inner")
 
     # Compute per-trip actual travel time (sum of segment times)
     trip_actual = (
-        df.groupby(["trip_id", "service_date"])[["travel_time_seconds", "stop_count"]]
-        .agg({"travel_time_seconds": "sum", "stop_count": "first"})
+        df.groupby(["trip_id", "service_date"])["travel_time_seconds"]
+        .sum()
         .reset_index()
         .rename(columns={"travel_time_seconds": "total_travel_time"})
     )
@@ -105,7 +117,8 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     # Build stop-level data for the heatmap (keep parent_station + stop_sequence)
     # We also attach a per-stop mean travel time used by the model later.
     stop_level = df[["trip_id", "service_date", "parent_station",
-                      "stop_sequence", "stop_order", "travel_time_seconds"]].copy()
+                     "parent_station_name", "stop_sequence",
+                     "stop_order", "travel_time_seconds"]].copy()
 
     # Merge trip-level totals into stop-level data for convenience
     stop_level = stop_level.merge(trip_actual,  on=["trip_id", "service_date"], how="left")

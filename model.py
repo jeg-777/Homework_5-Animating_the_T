@@ -18,39 +18,44 @@ class SubwayLine(BaseModel):
     @computed_field
     @property
     def dates(self) -> list[str]:
-        #list of service dates in February as 'YYYY-MM-DD' strings
-        return sorted(self.df["service_date"].dt.strftime("%Y-%m-%d").unique().tolist())
+        """All 28 February 2026 dates as strings."""
+        feb_dates = pd.date_range("2026-02-01", "2026-02-28", freq="D")
+        return feb_dates.strftime("%Y-%m-%d").tolist()
 
     @computed_field
     @property
     def daily_avg_travel(self) -> dict[str, float]:
-        #Date string → mean actual total travel time (seconds) across all trips
-        trip_totals = (
-            self.df.groupby(["trip_id", "service_date"])["total_travel_time"]
-            .first()
-            .reset_index()
+        """Date string -> mean actual travel time (seconds) across all trips."""
+        trip_level = (
+            self.df[["trip_id", "service_date", "total_travel_time"]]
+            .drop_duplicates(subset=["trip_id", "service_date"])
+            .copy()
         )
-        result = (
-            trip_totals.groupby("service_date")["total_travel_time"]
-            .mean()
-        )
-        return {k.strftime("%Y-%m-%d"): float(v) for k, v in result.items()}
+
+        daily = trip_level.groupby("service_date")["total_travel_time"].mean()
+        daily.index = pd.to_datetime(daily.index)
+        daily = daily.reindex(pd.to_datetime(self.dates))
+
+        daily.index = daily.index.strftime("%Y-%m-%d")
+        return daily.to_dict()
 
     @computed_field
     @property
     def daily_avg_scheduled(self) -> dict[str, float]:
-        #Date string → mean scheduled total travel time (seconds) across matched trips
-        trip_totals = (
-            self.df.dropna(subset=["total_scheduled_time"])
-            .groupby(["trip_id", "service_date"])["total_scheduled_time"]
-            .first()
-            .reset_index()
+        """Date string -> mean scheduled travel time (seconds) across all trips."""
+        trip_sched = (
+            self.df[["trip_id", "service_date", "total_scheduled_time"]]
+            .dropna(subset=["total_scheduled_time"])
+            .drop_duplicates(subset=["trip_id", "service_date"])
+            .copy()
         )
-        result = (
-            trip_totals.groupby("service_date")["total_scheduled_time"]
-            .mean()
-        )
-        return {k.strftime("%Y-%m-%d"): float(v) for k, v in result.items()}
+
+        daily = trip_sched.groupby("service_date")["total_scheduled_time"].mean()
+        daily.index = pd.to_datetime(daily.index)
+        daily = daily.reindex(pd.to_datetime(self.dates))
+
+        daily.index = daily.index.strftime("%Y-%m-%d")
+        return daily.to_dict()
 
     @computed_field
     @property
@@ -60,22 +65,17 @@ class SubwayLine(BaseModel):
         df["date_str"] = df["service_date"].dt.strftime("%Y-%m-%d")
 
         pivot = df.pivot_table(
-            index="parent_station",
+            index="parent_station_name",
             columns="date_str",
             values="travel_time_seconds",
             aggfunc="mean",
         )
 
-        # Reindex rows to geographic order using place IDs, then rename to display names
-        from acquire import ORANGE_LINE_STOPS
-        place_ids    = list(ORANGE_LINE_STOPS.keys())
-        display_names = list(ORANGE_LINE_STOPS.values())
-
-        pivot = pivot.reindex(place_ids)
-        pivot.index = display_names
+        # Reindex rows to geographic order using the ordered stop names passed in
+        pivot = pivot.reindex(self.stop_names)
 
         # Ensure columns are sorted by date
-        pivot = pivot[sorted(pivot.columns)]
+        pivot = pivot.reindex(columns=self.dates)
 
         return pivot
 
@@ -97,7 +97,7 @@ if __name__ == "__main__":
     print("Dates:", line.dates)
     print("\ndaily_avg_travel (first 5):")
     for d, v in list(line.daily_avg_travel.items())[:5]:
-        print(print(f"  {d}: {v:.1f}s"))
+        print(f"  {d}: {v:.1f}s")
     print("\ndaily_avg_scheduled (first 5):")
     for d, v in list(line.daily_avg_scheduled.items())[:5]:
         print(f"  {d}: {v:.1f}s")
