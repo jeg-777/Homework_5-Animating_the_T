@@ -22,4 +22,4 @@ However, there were moments where it felt a bit annoying to jump between files j
 
 ## AI Usage
 
-I used ChatGPT to help with debugging small issues in the code. It was helpful for explanations and organization, but I had to step in to fix logic errors and make sure everything matched my dataset and assignment requirements.
+I used ChatGPT to help with debugging small issues in the code. It was helpful for explanations and organization, but I had to step in to fix logic errors and make sure everything matched my dataset and assignment requirements. Claude was helpful as well in structuring the layered architecture and providing code segments throughout the layers.
